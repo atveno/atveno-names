@@ -1,0 +1,31 @@
+# Runs `make check`, the same command as on a workstation. Every tool runs in
+# the pinned Foundry image, so the job needs only Docker, git, make and bash,
+# which the GitHub-hosted Ubuntu runner provides.
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository and the pinned dependencies
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - name: make check
+        run: make check

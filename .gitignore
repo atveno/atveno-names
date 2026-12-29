@@ -1,0 +1,23 @@
+# Foundry build output
+/out/
+/cache/
+/broadcast/*/31337/
+/broadcast/**/dry-run/
+
+# Container home: solc downloads and Foundry caches
+/.cache/
+
+# Local configuration and secrets; .env.example holds the placeholders
+.env
+.env.*
+!.env.example
+
+# Node (web app)
+node_modules/
+.next/
+
+# Editors and operating systems
+.DS_Store
+.idea/
+.vscode/
+*.swp

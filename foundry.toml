@@ -1,0 +1,35 @@
+# Foundry configuration. Atveno's EVM is fixed at London: never raise
+# evm_version, and keep the compiler pinned. See docs/design.md.
+
+[profile.default]
+src = "src"
+test = "test"
+script = "script"
+out = "out"
+libs = ["lib"]
+# Dependencies are git submodules pinned in foundry.lock; see docs/design.md.
+remappings = [
+    "@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/",
+    "forge-std/=lib/forge-std/src/",
+]
+auto_detect_remappings = false
+solc_version = "0.8.24"
+auto_detect_solc = false
+offline = false
+evm_version = "london"
+optimizer = true
+optimizer_runs = 200
+via_ir = false
+# Keep the CBOR metadata (IPFS hash and solc version) so that contracts can be
+# verified; the London guard strips it before scanning.
+bytecode_hash = "ipfs"
+cbor_metadata = true
+
+[fmt]
+line_length = 120
+tab_width = 4
+bracket_spacing = false
+int_types = "long"
+quote_style = "double"
+number_underscore = "thousands"
+sort_imports = true
