@@ -20,7 +20,7 @@ use anywhere.
 | Root | Assigning and locking top-level names (`Root`) | Done |
 | Resolver | Address, text and name records (`PublicResolver`) | Done |
 | Registrar | Names as ERC-721 tokens, with expiry, renewal and a grace period (`BaseRegistrar`) | Done |
-| Prices and reserved names | Annual prices in ATV by name length; names held back from registration | Planned |
+| Prices and reserved names | Annual prices in ATV by name length; names closed to the public (`PriceOracle`, `ReservedNames`) | Done |
 | Registration | Commit and reveal against front-running, payment, refunds, renewal by users | Planned |
 | Reverse records | Primary names: from an address to its name | Planned |
 | Deployment | Scripts, and a list of contract addresses for each network | Planned |
