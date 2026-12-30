@@ -1,4 +1,4 @@
-# Foundry configuration. Atveno's EVM is fixed at London: never raise
+# Foundry configuration. Atveno runs the London instruction set: do not raise
 # evm_version, and keep the compiler pinned. See docs/design.md.
 
 [profile.default]

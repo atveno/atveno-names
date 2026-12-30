@@ -1,7 +1,7 @@
 # atveno-names
 
-The `.atv` name service for Atveno, a proof-of-work
-EVM chain fixed at the London hard fork. It follows the ENS architecture: a
+The `.atv` name service for Atveno, a proof-of-work EVM chain that runs the
+London instruction set. It follows the ENS architecture: a
 registry, a registrar that issues each name as an ERC-721 token, resolvers,
 reverse records, and a web app to search, register and manage names.
 
@@ -44,15 +44,15 @@ an arm64 host the image runs as `linux/amd64` under emulation, because solc
 
 ## London only
 
-Atveno will never adopt Shanghai or later, so every contract is compiled with
-`evm_version = "london"` and the tests run on a London EVM. The London guard
-(`tools/london-guard.sh`) is a second line of defence: it decodes the creation
-and runtime bytecode of every artifact and fails on any reachable instruction
-that London does not define, such as `PUSH0`, `TLOAD`, `TSTORE`, `MCOPY`,
-`BLOBHASH` or `BLOBBASEFEE`. `tools/london-guard-test.sh` proves that it
-works, including by compiling the same sample for the compiler's default
-target, which the guard must reject. The scanning rules are documented at the
-top of `tools/london-guard.awk`.
+Atveno runs the London instruction set; opcodes from later EVM versions are
+not available. So every contract is compiled with `evm_version = "london"` and
+the tests run on a London EVM. The London guard (`tools/london-guard.sh`) is a
+second line of defence: it decodes the creation and runtime bytecode of every
+artifact and fails on any reachable instruction that London does not define,
+such as `PUSH0`, `TLOAD`, `TSTORE`, `MCOPY`, `BLOBHASH` or `BLOBBASEFEE`.
+`tools/london-guard-test.sh` proves that it works, including by compiling the
+same sample for the compiler's default target, which the guard must reject.
+The scanning rules are documented at the top of `tools/london-guard.awk`.
 
 ## Layout
 
