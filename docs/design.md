@@ -48,6 +48,7 @@ changes listed.
 | --- | --- | --- |
 | `NameRegistry` | `registry/ENSRegistry.sol`, `registry/ENS.sol` | Owner, resolver and TTL per node; subnodes; operator approvals |
 | `Root` | `root/Root.sol`, `root/Controllable.sol` | Owns the root node; controllers its owner appoints assign top-level names; the owner can lock them |
+| `Label` (library) | `utils/StringUtils.sol` (part) | Length of a label in characters; label checks |
 | `Namehash` (library) | `utils/NameCoder.sol` (part) | `namehash` and label hashing on-chain; DNS-encoded names follow with `UniversalResolver` |
 | `PublicResolver` | `resolvers/PublicResolver.sol` and profiles | Address, text and name records; multicall; ERC-165 |
 | `BaseRegistrar` | `ethregistrar/BaseRegistrarImplementation.sol` | Owns the top-level node; ERC-721 with enumeration; expiries; stores each plain label |
@@ -75,20 +76,31 @@ them in `NameRegistry` (`setSubnodeRecord`).
 - **Metadata.** `tokenURI` delegates to the `NameRenderer` set in
   `BaseRegistrar`; the owner can replace it (`setRenderer`, with an event).
 - **Prices.** ENS prices in USD through a Chainlink oracle. Here the owner
-  sets an annual price in ATV wei for each label length; the price of a
-  registration or renewal is `annualPrice(length) * duration / 365 days`,
-  rounded up. There is no premium for recently expired names; the `premium`
-  field of ENS's `Price` struct is kept and is always 0.
+  sets an annual price in ATV wei for each label length (`setAnnualPrices`);
+  the price of a registration or renewal is
+  `annualPrice(length) * duration / 365 days`, rounded up, so that splitting a
+  duration never makes it cheaper. A zero price makes names of that length
+  free. A change applies at once, also to transactions that are waiting to be
+  mined. There is no premium for recently expired names; the `premium` field
+  of ENS's `Price` struct is kept and is always 0.
 - **Reserved labels.** Labels of at most `reservedMaxLength` characters
   (default 3) and labels on the owner's list cannot be registered through
-  the controller. The owner registers or releases them.
+  the controller. A label on the list is released by taking it off. A short
+  one is released only by lowering the threshold, together with every other
+  label of its length; to give out a single one, the owner appoints itself a
+  controller of `BaseRegistrar` and registers it there. `ReservedNames`
+  refuses to list a label that fails the checks below: `Alice` on the list
+  would not protect `alice`. Reserving a label does not touch a registration
+  that exists.
 - **Label checks on-chain.** The controller accepts a label only if it is
   non-empty, at most 255 bytes (a DNS-encoded label carries its length in one
   byte, and the universal resolver uses DNS encoding), contains no `.` and no
-  ASCII upper-case letter, and is not reserved. Length in characters counts
-  UTF-8 code points, as ENS's `StringUtils.strlen` does. Full ENSIP-15
-  normalisation happens in the web app; the on-chain checks only reject what
-  can never be a normalised label.
+  ASCII upper-case letter (`Label.isValid`), and is not reserved. Length in
+  characters (`Label.length`) counts UTF-8 code points, as ENS's
+  `StringUtils.strlen` does; in malformed UTF-8, stray continuation bytes do
+  not count, so they cannot make a label look longer and cheaper. Full
+  ENSIP-15 normalisation happens in the web app; the on-chain checks only
+  reject what can never be a normalised label.
 - **Commitments.** Same scheme as ENS (`makeCommitment` hashes the whole
   registration with the secret), with the ages below. The registration
   struct drops `referrer` and has a single reverse-record flag.
@@ -99,7 +111,6 @@ them in `NameRegistry` (`setSubnodeRecord`).
   treasury, with an event. No proxies: a new version is a new deployment.
 - **Reverse records.** Only `addr.reverse` (ENSIP-3). The controller may set
   the primary name at registration.
-
 - **Registry and root.** `NameRegistry` takes the first owner of the root node
   as a constructor parameter, so that a factory can deploy it. A deployment
   creates the registry with the deployer as root owner, then `Root`, then
@@ -153,7 +164,7 @@ them in `NameRegistry` (`setSubnodeRecord`).
 | ENSIP-19 multichain reverse: `DefaultReverseRegistrar`, `L2ReverseRegistrar`, `StandaloneReverseRegistrar`, signature-based claims | One chain only; `addr.reverse` is enough |
 | USD pricing, `StablePriceOracle`'s Chainlink feed, `ExponentialPremiumPriceOracle`, `LinearPremiumPriceOracle` | Prices are in ATV, set by the owner |
 | Referrer in registration and events | No referral programme |
-| Resolver profiles ABI, content hash, DNS, interface, public key, data (ENSIP-24), extended resolution | Not in the roadmap; can be added later without a new registry |
+| Resolver profiles ABI, content hash, DNS, interface, public key, data (ENSIP-24), extended resolution | Not planned; can be added later without a new registry |
 | `ENSRegistryWithFallback`, `MigrationHelper`, `NameMigrated` | Nothing to migrate from |
 | `BaseRegistrar.registerOnly` | Only the name wrapper needs a token without a registry record |
 | `ERC20Recoverable`, `RegistrarSecurityController`, `RootSecurityController`, `OwnedResolver`, `FIFSRegistrar`, `TestRegistrar`, `StaticBulkRenewal`, `SafeMath` | Not needed |
@@ -175,7 +186,7 @@ hard-coded for a network.
 | Maximum commitment age | `RegistrarController` | 86,400 s (24 h) | Deployment only |
 | Minimum registration duration | `RegistrarController` | 28 days (ENS) | Constant |
 | Grace period after expiry | `BaseRegistrar` | 90 days (ENS) | Constant |
-| Maximum label size | `RegistrarController` | 255 bytes | Constant |
+| Maximum label size | `Label` | 255 bytes | Constant |
 | Renderer | `BaseRegistrar` | the `NameRenderer` deployed with it | Owner |
 | Confirmations before the web app reports success | web app | 6 | Configuration |
 
