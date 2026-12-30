@@ -233,9 +233,9 @@ would differ from ENS's interface and make the wait depend on hash rate.
 - No randomness from block fields; nothing in this design needs randomness.
 - Contract code is limited to 24,576 bytes (EIP-170). London has no limit on
   initcode size (EIP-3860 is not active), but the runtime limit applies.
-- Networks: local anvil (chain id 31337, `make anvil`), the public test
-  network (20261117), production (chain id not decided). Every address and
-  chain value is configuration.
+- Networks: local anvil (chain id 31337, `make anvil`) and the public test
+  network (20261117). Every address and chain value is configuration, so that
+  another network needs no change to the code.
 
 ## Dependencies
 
