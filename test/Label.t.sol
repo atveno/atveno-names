@@ -5,6 +5,10 @@ import {Label} from "../src/utils/Label.sol";
 import {Test} from "forge-std/Test.sol";
 
 contract LabelTest is Test {
+    /// Every ASCII character that ens-normalize 1.11.1, the reference
+    /// implementation of ENSIP-15, leaves in a name.
+    bytes internal constant ALLOWED_ASCII = "$-0123456789_abcdefghijklmnopqrstuvwxyz";
+
     // Length
 
     function test_LengthCountsCharactersNotBytes() public pure {
@@ -44,7 +48,8 @@ contract LabelTest is Test {
         assertTrue(Label.isValid("a"));
         assertTrue(Label.isValid("alice"));
         assertTrue(Label.isValid("0123456789"));
-        assertTrue(Label.isValid("a-b_c"));
+        assertTrue(Label.isValid("_a-b"));
+        assertTrue(Label.isValid("$a"));
         assertTrue(Label.isValid(unicode"café"));
         assertTrue(Label.isValid(unicode"😀"));
     }
@@ -58,34 +63,46 @@ contract LabelTest is Test {
         assertFalse(Label.isValid(_repeat(unicode"é", 128)));
     }
 
-    /// Of the 256 bytes only the dot and the 26 upper-case letters are refused.
-    function test_ForbiddenBytes() public pure {
-        bytes memory forbidden = ".ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    function test_RefusesLookAlikesInASCII() public pure {
+        assertFalse(Label.isValid("Alice"));
+        assertFalse(Label.isValid("alice "));
+        assertFalse(Label.isValid(" alice"));
+        assertFalse(Label.isValid("al\x00ice"));
+        assertFalse(Label.isValid("alice\n"));
+        assertFalse(Label.isValid("alice.atv"));
+    }
+
+    function test_EveryByte() public pure {
         for (uint256 value; value < 256; ++value) {
             // The loop bound keeps it in range.
             // forge-lint: disable-next-line(unsafe-typecast)
             bytes1 char = bytes1(uint8(value));
-            bool expected = true;
-            for (uint256 i; i < forbidden.length; ++i) {
-                if (char == forbidden[i]) expected = false;
-            }
-            assertEq(Label.isValid(string(abi.encodePacked(char))), expected);
+            assertEq(Label.isValid(string(abi.encodePacked(char))), value >= 0x80 || _isAllowedASCII(char));
         }
     }
 
-    function testFuzz_OneForbiddenByteIsEnough(uint8 size, uint256 position, uint256 choice) public pure {
+    function testFuzz_OneForbiddenByteIsEnough(uint8 size, uint256 position, uint8 value) public pure {
         bytes memory label = bytes(_repeat("a", bound(size, 1, 255)));
         assertTrue(Label.isValid(string(label)));
 
-        bytes memory forbidden = ".ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-        label[position % label.length] = forbidden[choice % forbidden.length];
+        bytes1 char = bytes1(value % 0x80);
+        vm.assume(!_isAllowedASCII(char));
+        label[position % label.length] = char;
         assertFalse(Label.isValid(string(label)));
     }
 
     function test_DoesNotNormalise() public pure {
-        // Neither is a normalised label, but telling so takes ENSIP-15.
+        // None is a normalised label, but telling so takes the whole of ENSIP-15.
         assertTrue(Label.isValid(unicode"É"));
-        assertTrue(Label.isValid("a b"));
+        assertTrue(Label.isValid("a_b"));
+        assertTrue(Label.isValid(string(bytes(hex"616c696365c2a0")))); // no-break space
+    }
+
+    function _isAllowedASCII(bytes1 char) internal pure returns (bool) {
+        for (uint256 i; i < ALLOWED_ASCII.length; ++i) {
+            if (char == ALLOWED_ASCII[i]) return true;
+        }
+        return false;
     }
 
     function _repeat(string memory part, uint256 times) internal pure returns (string memory result) {

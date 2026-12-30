@@ -158,7 +158,7 @@ contract ReservedNamesTest is Test {
         _expectInvalid("");
         _expectInvalid("Alice");
         _expectInvalid("alice.atv");
-        _expectInvalid(string(new bytes(256)));
+        _expectInvalid("alice ");
     }
 
     function test_OneInvalidLabelRejectsAll() public {

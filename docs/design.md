@@ -94,8 +94,12 @@ them in `NameRegistry` (`setSubnodeRecord`).
   that exists.
 - **Label checks on-chain.** The controller accepts a label only if it is
   non-empty, at most 255 bytes (a DNS-encoded label carries its length in one
-  byte, and the universal resolver uses DNS encoding), contains no `.` and no
-  ASCII upper-case letter (`Label.isValid`), and is not reserved. Length in
+  byte, and the universal resolver uses DNS encoding), has no ASCII characters
+  other than `a` to `z`, `0` to `9`, `-`, `_` and `$` (`Label.isValid`), and
+  is not reserved. Those are the only ASCII characters that ENSIP-15 leaves in
+  a name, so nobody can buy `alice` followed by a space and pass it off as
+  `alice`. ENS leaves this to its clients. Look-alikes outside ASCII, such as a
+  no-break space, still pass; only normalisation catches them. Length in
   characters (`Label.length`) counts UTF-8 code points, as ENS's
   `StringUtils.strlen` does; in malformed UTF-8, stray continuation bytes do
   not count, so they cannot make a label look longer and cheaper. Full
