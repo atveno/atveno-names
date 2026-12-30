@@ -28,7 +28,7 @@ use anywhere.
 | Token metadata | An image and details of each name, generated on-chain | Planned |
 | Universal resolver | The single entry point that viem uses for lookups | Planned |
 | Batch operations | Registering or renewing several names at once | Planned |
-| Hardening | Invariant tests, static analysis and an internal security review | Planned |
+| Hardening | Invariant tests and static analysis | Planned |
 
 [docs/design.md](docs/design.md) describes the whole design, including the
 parts that are still planned.
