@@ -1,9 +1,37 @@
 # atveno-names
 
-The `.atv` name service for Atveno, a proof-of-work EVM chain that runs the
-London instruction set. It follows the ENS architecture: a
-registry, a registrar that issues each name as an ERC-721 token, resolvers,
-reverse records, and a web app to search, register and manage names.
+This project is building the `.atv` name service for Atveno, a proof-of-work
+EVM chain that runs the London instruction set. The design follows the ENS
+architecture: a registry, a registrar that issues each name as an ERC-721
+token, resolvers, reverse records, and a web app to search, register and manage
+names.
+
+## Status
+
+Under development. Nothing is deployed on any network, so `.atv` names cannot
+be registered yet. The contracts have not been audited.
+
+"Done" means that the code is in `src/` and covered by tests, not that it is in
+use anywhere.
+
+| Part | What it covers | Status |
+| --- | --- | --- |
+| Registry | Owner, resolver and TTL of every name; subdomains; operators (`NameRegistry`) | Done |
+| Root | Assigning and locking top-level names (`Root`) | Done |
+| Resolver | Address, text and name records (`PublicResolver`) | Done |
+| Registrar | Names as ERC-721 tokens, with expiry, renewal and a grace period (`BaseRegistrar`) | Done |
+| Prices and reserved names | Annual prices in ATV by name length; names held back from registration | Planned |
+| Registration | Commit and reveal against front-running, payment, refunds, renewal by users | Planned |
+| Reverse records | Primary names: from an address to its name | Planned |
+| Deployment | Scripts, and a list of contract addresses for each network | Planned |
+| Web app | Search, registration and management of names, in English and Traditional Chinese | Planned |
+| Token metadata | An image and details of each name, generated on-chain | Planned |
+| Universal resolver | The single entry point that viem uses for lookups | Planned |
+| Batch operations | Registering or renewing several names at once | Planned |
+| Hardening | Invariant tests, static analysis and an internal security review | Planned |
+
+[docs/design.md](docs/design.md) describes the whole design, including the
+parts that are still planned.
 
 ## Quick start
 
