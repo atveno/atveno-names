@@ -243,14 +243,13 @@ The honest reveal must therefore be mined before an attacker's commitment
 matures. ENS on Ethereum uses 60 s, about five 12-second blocks. Atveno
 differs in three ways that call for more:
 
-1. **Block interval.** The target is 10.597 s, but proof-of-work block times
-   vary widely: with exponentially distributed intervals, about one block in
-   twenty (e^-3) takes more than three times the target, over 30 s.
-2. **Timestamps.** A block's timestamp must exceed its parent's, and Atveno
-   nodes accept a header up to 15 s (light client) or 30 s (sync) ahead of
-   their clock. A miner who mines the
-   reveal of their own copied commitment can therefore make it look up to
-   about 30 s older than it is.
+1. **Block interval.** The target is about 10.6 s, but proof-of-work block
+   times vary widely: with exponentially distributed intervals, about one block
+   in twenty (e^-3) takes more than three times the target, over 30 s.
+2. **Timestamps.** A block's timestamp must exceed its parent's, and as on any
+   proof-of-work chain a miner has some leeway in choosing it. This design
+   allows for up to 30 s of such skew: a miner who mines the reveal of their own
+   copied commitment can make it look up to about 30 s older than it is.
 3. **Reorganisations.** There is no finality. A reorganisation can put the
    honest reveal back into the mempool, which lengthens the attacker's window.
 
