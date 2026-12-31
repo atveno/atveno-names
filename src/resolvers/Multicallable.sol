@@ -22,8 +22,9 @@ abstract contract Multicallable is IMulticallable, ERC165 {
     }
 
     /// @inheritdoc IMulticallable
-    /// @dev For contracts this resolver trusts, such as the registrar controller:
-    /// they pass on calls chosen by a user, which must not reach other nodes.
+    /// @dev For contracts that pass on calls chosen by a user, such as the
+    /// registrar controller: with the check, the calls cannot reach another node
+    /// that the contract may change.
     function multicallWithNodeCheck(bytes32 node, bytes[] calldata data) external returns (bytes[] memory results) {
         for (uint256 i; i < data.length; ++i) {
             // Skips the selector; reverts if the call has no first argument.

@@ -2,8 +2,9 @@
 // Adapted from ens-contracts v1.7.0, contracts/resolvers/PublicResolver.sol
 // (https://github.com/ensdomains/ens-contracts), Copyright (c) 2018, True Names
 // Limited, MIT licence. Changes: only the address, text and name profiles; no
-// NameWrapper; no reverse record for the resolver itself (ReverseClaimer); the
-// immutables are public; a custom error for approving oneself.
+// NameWrapper; no trusted registrar controller; no reverse record for the
+// resolver itself (ReverseClaimer); the immutables are public; a custom error for
+// approving oneself.
 pragma solidity 0.8.24;
 
 import {INameRegistry} from "../registry/INameRegistry.sol";
@@ -19,7 +20,7 @@ import {TextResolver} from "./profiles/TextResolver.sol";
 /// - its owner in the registry;
 /// - operators the owner approved here, for all its nodes;
 /// - delegates the owner approved here, for that node;
-/// - the two contracts trusted at deployment, for every node.
+/// - the reverse registrar trusted at deployment, for every node.
 ///
 /// As in ENS, approvals in the registry do not count here. Approvals belong to
 /// the owner who gave them, so a new owner starts with none of the old ones; the
@@ -27,10 +28,6 @@ import {TextResolver} from "./profiles/TextResolver.sol";
 contract PublicResolver is Multicallable, AddrResolver, NameResolver, TextResolver {
     /// @notice The registry that says who owns a node.
     INameRegistry public immutable ens;
-
-    /// @notice The registrar controller, which sets the first records of a name
-    /// it registers; zero if there is none.
-    address public immutable trustedController;
 
     /// @notice The reverse registrar, which sets primary names; zero if there is
     /// none.
@@ -49,15 +46,12 @@ contract PublicResolver is Multicallable, AddrResolver, NameResolver, TextResolv
     error SelfApproval();
 
     /// @param registry The registry.
-    /// @param controller A contract that may change the records of every node. It
-    /// must only ever do so for the node being registered.
     /// @param reverseRegistrar A contract that may change the records of every
     /// node. It must only ever do so for reverse nodes.
-    // Zero is allowed for both contracts and trusts nobody.
+    // Zero is allowed and trusts nobody.
     // forge-lint: disable-next-line(missing-zero-check)
-    constructor(INameRegistry registry, address controller, address reverseRegistrar) {
+    constructor(INameRegistry registry, address reverseRegistrar) {
         ens = registry;
-        trustedController = controller;
         trustedReverseRegistrar = reverseRegistrar;
     }
 
@@ -101,7 +95,7 @@ contract PublicResolver is Multicallable, AddrResolver, NameResolver, TextResolv
 
     /// @inheritdoc ResolverBase
     function isAuthorised(bytes32 node) internal view override returns (bool) {
-        if (msg.sender == trustedController || msg.sender == trustedReverseRegistrar) return true;
+        if (msg.sender == trustedReverseRegistrar) return true;
         address nodeOwner = ens.owner(node);
         return nodeOwner == msg.sender || isApprovedForAll(nodeOwner, msg.sender)
             || isApprovedFor(nodeOwner, node, msg.sender);

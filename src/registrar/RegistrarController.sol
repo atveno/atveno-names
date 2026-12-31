@@ -250,7 +250,7 @@ contract RegistrarController is IRegistrarController, ERC165 {
                 ResolverBase(resolver).clearRecords(node);
             }
             // The node check keeps the caller from changing other names through
-            // this contract, which the resolver may trust with all of them.
+            // this contract, in case the resolver trusts it with all of them.
             if (registration.data.length != 0) {
                 // The results are not needed; a call that fails reverts.
                 // forge-lint: disable-next-line(unused-return)
