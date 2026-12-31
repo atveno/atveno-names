@@ -12,6 +12,17 @@ import {IPriceOracle} from "./IPriceOracle.sol";
 /// @notice Sells names. Registering one takes two transactions: `commit` to a
 /// hash of the registration, wait, then reveal the registration itself.
 interface IRegistrarController {
+    /// @notice `label` was registered to `owner` until `expires`, for
+    /// `baseCost + premium` wei.
+    event NameRegistered(
+        string label,
+        bytes32 indexed labelhash,
+        address indexed owner,
+        uint256 baseCost,
+        uint256 premium,
+        uint256 expires
+    );
+
     /// @notice Everything there is to know about a registration. The commitment
     /// covers all of it.
     /// @param label The label, without the top-level name: `alice` for
@@ -47,4 +58,12 @@ interface IRegistrarController {
 
     /// @notice Records `commitment` at the time of this block.
     function commit(bytes32 commitment) external;
+
+    /// @notice Registers a name that was committed to. Anyone can send this call
+    /// and pay for it; the name goes to the owner in `registration`.
+    ///
+    /// The price is the one at the time of the call. The value sent is the most
+    /// the caller will pay: the call reverts if the name costs more, and returns
+    /// what is left if it costs less.
+    function register(Registration calldata registration) external payable;
 }

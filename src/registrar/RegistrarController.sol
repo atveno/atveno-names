@@ -6,15 +6,25 @@
 // - no referrer, no reverse records, no name wrapper, no ERC-20 recovery;
 // - labels are checked and reserved names refused;
 // - `makeCommitment` also rejects labels and owners that cannot work;
-// - a commitment can be made again from the second it expires.
+// - a commitment can be made again from the second it expires;
+// - the first records are set while this contract still owns the node, so the
+//   resolver does not have to trust it;
+// - a name registered again always starts with a new resolver, TTL and records;
+// - refunds forward all gas, so that contract wallets can receive them.
 pragma solidity 0.8.24;
 
 import {INameRegistry} from "../registry/INameRegistry.sol";
+import {IMulticallable} from "../resolvers/IMulticallable.sol";
+import {ResolverBase} from "../resolvers/ResolverBase.sol";
+import {IVersionableResolver} from "../resolvers/profiles/IVersionableResolver.sol";
 import {Label} from "../utils/Label.sol";
+import {Namehash} from "../utils/Namehash.sol";
 import {BaseRegistrar} from "./BaseRegistrar.sol";
 import {IPriceOracle} from "./IPriceOracle.sol";
 import {IRegistrarController} from "./IRegistrarController.sol";
 import {ReservedNames} from "./ReservedNames.sol";
+import {Address} from "@openzeppelin/contracts/utils/Address.sol";
+import {ERC165Checker} from "@openzeppelin/contracts/utils/introspection/ERC165Checker.sol";
 
 /// @title RegistrarController
 /// @notice Sells the names of a {BaseRegistrar} to the public.
@@ -32,6 +42,9 @@ contract RegistrarController is IRegistrarController {
 
     /// @notice The registrar whose names this contract sells.
     BaseRegistrar public immutable registrar;
+
+    /// @notice The node of the top-level name.
+    bytes32 public immutable baseNode;
 
     /// @notice Says what a name costs.
     IPriceOracle public immutable prices;
@@ -66,6 +79,24 @@ contract RegistrarController is IRegistrarController {
     /// @notice Thrown when `commitment` was made before and has not expired.
     error UnexpiredCommitmentExists(bytes32 commitment);
 
+    /// @notice Thrown when `commitment` was never made, or has been used.
+    error CommitmentNotFound(bytes32 commitment);
+
+    /// @notice Thrown when `commitment` can only be revealed from `minimumTime`.
+    error CommitmentTooNew(bytes32 commitment, uint256 minimumTime, uint256 currentTime);
+
+    /// @notice Thrown when `commitment` expired at `maximumTime`.
+    error CommitmentTooOld(bytes32 commitment, uint256 maximumTime, uint256 currentTime);
+
+    /// @notice Thrown when `label` is registered or in its grace period.
+    error NameNotAvailable(string label);
+
+    /// @notice Thrown when `label` is not for sale: see {ReservedNames}.
+    error NameReserved(string label);
+
+    /// @notice Thrown when less was sent than the name costs.
+    error InsufficientValue(uint256 cost, uint256 sent);
+
     /// @notice Thrown when the maximum commitment age is not above the minimum.
     error MaxCommitmentAgeTooLow();
 
@@ -85,6 +116,7 @@ contract RegistrarController is IRegistrarController {
         if (maxAge > block.timestamp) revert MaxCommitmentAgeTooHigh();
         ens = baseRegistrar.ens();
         registrar = baseRegistrar;
+        baseNode = baseRegistrar.baseNode();
         prices = priceOracle;
         reservedNames = reserved;
         minCommitmentAge = minAge;
@@ -98,6 +130,33 @@ contract RegistrarController is IRegistrarController {
         // forge-lint: disable-next-line(block-timestamp)
         if (commitments[commitment] + maxCommitmentAge > block.timestamp) revert UnexpiredCommitmentExists(commitment);
         commitments[commitment] = block.timestamp;
+    }
+
+    /// @inheritdoc IRegistrarController
+    function register(Registration calldata registration) external payable {
+        string calldata label = registration.label;
+        uint256 id = _tokenId(label);
+        bytes32 commitment = makeCommitment(registration);
+        if (reservedNames.isReserved(label)) revert NameReserved(label);
+        if (!registrar.available(id)) revert NameNotAvailable(label);
+        _useCommitment(commitment);
+
+        IPriceOracle.Price memory price = rentPrice(label, registration.duration);
+        uint256 cost = price.base + price.premium;
+        if (msg.value < cost) revert InsufficientValue(cost, msg.value);
+
+        // This contract holds the name until it is set up.
+        bool isRegisteredAgain = registrar.nameExpires(id) != 0;
+        uint256 expires = registrar.register(label, address(this), registration.duration);
+        // Every contract called up to here was chosen at deployment.
+        // forge-lint: disable-next-line(reentrancy-events)
+        emit NameRegistered(label, bytes32(id), registration.owner, price.base, price.premium, expires);
+
+        // From here on, code chosen by the caller runs: the resolver, and the
+        // caller itself when it gets a refund. It can call this contract again,
+        // but the commitment is used up and the name is taken.
+        _setUp(registration, id, isRegisteredAgain);
+        _refund(cost);
     }
 
     // Views
@@ -135,6 +194,55 @@ contract RegistrarController is IRegistrarController {
     }
 
     // Internals
+
+    /// @dev Reverts unless `commitment` is old enough and has not expired; then
+    /// deletes it, so that it cannot be used twice.
+    // The minimum age allows for the leeway that miners have over block
+    // timestamps: see docs/design.md.
+    // forge-lint: disable-next-item(block-timestamp)
+    function _useCommitment(bytes32 commitment) private {
+        uint256 madeAt = commitments[commitment];
+        if (madeAt == 0) revert CommitmentNotFound(commitment);
+        if (madeAt + minCommitmentAge > block.timestamp) {
+            revert CommitmentTooNew(commitment, madeAt + minCommitmentAge, block.timestamp);
+        }
+        if (madeAt + maxCommitmentAge <= block.timestamp) {
+            revert CommitmentTooOld(commitment, madeAt + maxCommitmentAge, block.timestamp);
+        }
+        delete commitments[commitment];
+    }
+
+    /// @dev Sets the first records of a name this contract holds, and hands the
+    /// name over to its owner.
+    function _setUp(Registration calldata registration, uint256 id, bool isRegisteredAgain) private {
+        bytes32 node = Namehash.namehash(baseNode, bytes32(id));
+        address resolver = registration.resolver;
+        if (resolver != address(0)) {
+            // Records outlive a registration. Without this, the name would still
+            // point to the address of its last holder.
+            if (isRegisteredAgain && ERC165Checker.supportsInterface(resolver, type(IVersionableResolver).interfaceId))
+            {
+                ResolverBase(resolver).clearRecords(node);
+            }
+            // The node check keeps the caller from changing other names through
+            // this contract, which the resolver may trust with all of them.
+            if (registration.data.length != 0) {
+                // The results are not needed; a call that fails reverts.
+                // forge-lint: disable-next-line(unused-return)
+                IMulticallable(resolver).multicallWithNodeCheck(node, registration.data);
+            }
+        }
+        // Also without a resolver, to remove the one of the last holder.
+        ens.setRecord(node, registration.owner, resolver, 0);
+        // Not `safeTransferFrom`, as in ENS: a contract need not know ERC-721 to
+        // own a name.
+        registrar.transferFrom(address(this), registration.owner, id);
+    }
+
+    /// @dev Returns to the caller what it sent above `cost`.
+    function _refund(uint256 cost) private {
+        if (msg.value > cost) Address.sendValue(payable(msg.sender), msg.value - cost);
+    }
 
     function _tokenId(string calldata label) private pure returns (uint256) {
         return uint256(keccak256(bytes(label)));
