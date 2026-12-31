@@ -33,8 +33,8 @@ import {ERC165Checker} from "@openzeppelin/contracts/utils/introspection/ERC165C
 ///
 /// A registration is committed to first and revealed at least
 /// `minCommitmentAge` seconds later. Someone who copies a reveal from the
-/// mempool needs a commitment of their own, which is not old enough before the
-/// original has been mined.
+/// mempool needs a commitment of their own, and would have to keep the original
+/// out of the chain until that one is old enough.
 contract RegistrarController is IRegistrarController, ERC165 {
     /// @notice The shortest registration, in seconds.
     uint256 public constant MIN_REGISTRATION_DURATION = 28 days;

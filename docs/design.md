@@ -66,7 +66,8 @@ them in `NameRegistry` (`setSubnodeRecord`).
 ### What changes
 
 - **Top-level name.** A deployment parameter (default `atv`). `BaseRegistrar`
-  takes its node, `RegistrarController` its label for events and the web app.
+  takes its node, and `RegistrarController` reads it from there; the controller
+  needs the label itself only to write primary names.
 - **Plain labels on-chain.** The token id stays `uint256(keccak256(label))`,
   as in ENS. The controller passes the label itself to
   `BaseRegistrar.register(string label, address registrant, uint256 duration)`,
@@ -80,9 +81,10 @@ them in `NameRegistry` (`setSubnodeRecord`).
   the price of a registration or renewal is
   `annualPrice(length) * duration / 365 days`, rounded up, so that splitting a
   duration never makes it cheaper. A zero price makes names of that length
-  free. A change applies at once, also to transactions that are waiting to be
-  mined. There is no premium for recently expired names; the `premium` field
-  of ENS's `Price` struct is kept and is always 0.
+  free, for any duration, as there is no maximum. A change applies at once, also
+  to transactions that are waiting to be mined. There is no premium for recently
+  expired names; the `premium` field of ENS's `Price` struct is kept and is
+  always 0.
 - **Reserved labels.** Labels of at most `reservedMaxLength` characters
   (default 3) and labels on the owner's list cannot be registered through
   the controller. A label on the list is released by taking it off. A short
@@ -107,9 +109,42 @@ them in `NameRegistry` (`setSubnodeRecord`).
   reject what can never be a normalised label.
 - **Commitments.** Same scheme as ENS (`makeCommitment` hashes the whole
   registration with the secret), with the ages below. The registration
-  struct drops `referrer` and has a single reverse-record flag.
-- **Funds.** `withdraw` sends the controller's balance to the treasury, not to
-  the owner. Overpayment is refunded in the same call, as in ENS.
+  struct drops `referrer`; a single reverse-record flag comes with
+  `ReverseRegistrar`. `makeCommitment` rejects what could never be registered,
+  so that nobody waits for nothing: an invalid label, a duration under the
+  minimum, records without a resolver, and as owner the zero address, the
+  registry, the registrar or the controller, which could not use the name.
+  Reserved names and availability can change, so they are checked at the reveal.
+  Whoever answers an `eth_call` to `makeCommitment` learns the secret, so
+  clients should hash the ABI-encoded registration themselves. A commitment
+  works from the minimum age until just before the maximum age, once. From the
+  maximum age on it can be made again, but not earlier, or anyone who sees it
+  could restart its wait.
+- **First records.** The controller registers a name to itself, sets the
+  records, and only then hands the node and the token over to the owner. ENS
+  hands the node over first, so its resolver has to trust the controller; here
+  any resolver that accepts the owner of a node will do. Every call must be for
+  the node being registered (`multicallWithNodeCheck`). An approval given in one
+  of them has no effect, because the controller gives it, not the new owner. The
+  token is not sent with `safeTransferFrom`, as in ENS, so a contract that does
+  not know ERC-721 can own a name.
+- **Names registered again.** In ENS the resolver, or the records in it, can
+  survive from the last holder, so that a name still points to their address.
+  Here the resolver and TTL are always replaced, also by none, and the records
+  of the node are cleared if the new resolver has record versions; if it cannot
+  clear them, the registration reverts. Two things are left to the new holder.
+  Records in a resolver not chosen at registration are still there, so clear
+  them (`clearRecords`) when setting that resolver later. And subdomains of the
+  last holder stay until the new one reassigns them, as in ENS.
+- **Renewals.** As in ENS, anyone can renew any name, for any duration. Reserved
+  names can be renewed too. The controller refuses a renewal in the grace period
+  that would end before now, because the name would still be expired.
+- **Funds.** The value sent is the most a buyer pays: the call reverts if the
+  price is higher when it is mined, and refunds the rest in the same call. ENS
+  refunds with 2,300 gas, too little for many contract wallets; here the refund
+  forwards all gas, which is safe because it comes last. A contract that cannot
+  receive a payment has to send the exact price. `withdraw` sends the
+  controller's balance to the treasury, not to the owner.
 - **Ownership.** Every contract with an owner uses `Ownable2Step`. The owner
   and the treasury are constructor parameters; the owner can change the
   treasury, with an event. No proxies: a new version is a new deployment.
@@ -126,13 +161,14 @@ them in `NameRegistry` (`setSubnodeRecord`).
   the registry, from operators and per-node delegates the owner approved in
   the resolver, and from two contracts trusted for every node: the registrar
   controller (first records of a registration) and the reverse registrar
-  (primary names). As in ENS, approvals given in the registry do not count in
-  the resolver, and records survive a change of owner until they are cleared
-  (`clearRecords`). The trusted contracts are immutable constructor
-  parameters, so the resolver is deployed after them, and replacing one of
-  them needs a new resolver. Zero trusts nobody. Unlike ENS,
-  `multicallWithNodeCheck` also checks when the node is zero, and a failing
-  call in a multicall reverts with its own reason.
+  (primary names). The controller owns the node while it sets the records, so it
+  also works with a resolver that does not trust it. As in ENS, approvals given
+  in the registry do not count in the resolver, and records survive a change of
+  owner until they are cleared (`clearRecords`). The trusted contracts are
+  immutable constructor parameters, so the resolver is deployed after them, and
+  replacing one of them needs a new resolver. Zero trusts nobody. Unlike ENS,
+  `multicallWithNodeCheck` also checks when the node is zero, and a failing call
+  in a multicall reverts with its own reason.
 - **Registrar.** `BaseRegistrar` keeps ENS's controller functions and events
   (`addController`, `removeController`), its 90-day grace period and its
   `reclaim`. A name expires at its expiry time: from then on `ownerOf`
@@ -140,16 +176,17 @@ them in `NameRegistry` (`setSubnodeRecord`).
   reclaimed, though it stays in its holder's wallet, so `balanceOf` and the
   enumeration still count it. A controller can renew it until the
   grace period ends; renewal counts from the old expiry, so a renewal shorter
-  than the time since then leaves the name expired. After the grace period
-  anyone can register it again, which burns the old token and mints it to the new
-  registrant; the stored label stays. A zero duration reverts, and so does any
-  expiry that would overflow once the grace period is added, which would
+  than the time since then leaves the name expired, which `RegistrarController`
+  does not allow. After the grace period
+  anyone can register it again, which burns the old token and mints it to the
+  new registrant; the stored label stays. A zero duration reverts, and so does
+  any expiry that would overflow once the grace period is added, which would
   otherwise make the name unavailable for good. As in ENS, transferring the
   token does not change the owner in the registry until the holder calls
   `reclaim`, and the registrar checks no label: that is the controller's job.
   The registrar works only while it owns the top-level node, so nothing can be
-  registered until a controller of `Root` assigns it. If the node is assigned
-  to another address, registering, renewing and reclaiming stop; names already
+  registered until a controller of `Root` assigns it. If the node is assigned to
+  another address, registering, renewing and reclaiming stop; names already
   issued keep their holders and registry owners.
 - **Coin types.** `addr(node)` is the record for coin type 60, as in ENS. It is
   what wallets and viem read by default, so on Atveno it holds the Atveno
