@@ -25,7 +25,6 @@ contract PublicResolverTest is Test {
     address internal bob = makeAddr("bob");
     address internal operator = makeAddr("operator");
     address internal delegate = makeAddr("delegate");
-    address internal controller = makeAddr("controller");
     address internal reverseRegistrar = makeAddr("reverseRegistrar");
     address internal target = makeAddr("target");
 
@@ -41,7 +40,7 @@ contract PublicResolverTest is Test {
     /// `other.atv`; bob owns `bob.atv`.
     function setUp() public {
         registry = new NameRegistry(address(this));
-        resolver = new PublicResolver(registry, controller, reverseRegistrar);
+        resolver = new PublicResolver(registry, reverseRegistrar);
         registry.setSubnodeOwner(bytes32(0), keccak256("atv"), address(this));
         registry.setSubnodeRecord(atvNode, keccak256("alice"), alice, address(resolver), 0);
         registry.setSubnodeRecord(atvNode, keccak256("other"), alice, address(resolver), 0);
@@ -50,7 +49,6 @@ contract PublicResolverTest is Test {
 
     function test_Construction() public view {
         assertEq(address(resolver.ens()), address(registry));
-        assertEq(resolver.trustedController(), controller);
         assertEq(resolver.trustedReverseRegistrar(), reverseRegistrar);
     }
 
@@ -208,7 +206,7 @@ contract PublicResolverTest is Test {
     // Who may write
 
     function testFuzz_RevertWhen_CallerIsNotAuthorised(address caller, bytes32 unowned) public {
-        vm.assume(caller != alice && caller != controller && caller != reverseRegistrar && caller != address(0));
+        vm.assume(caller != alice && caller != reverseRegistrar && caller != address(0));
         vm.assume(registry.owner(unowned) == address(0));
         vm.startPrank(caller);
         _expectEveryWriteDenied(aliceNode, caller);
@@ -313,20 +311,19 @@ contract PublicResolverTest is Test {
         resolver.approve(aliceNode, alice, true);
     }
 
-    function test_TrustedContractsWriteEveryNode() public {
-        vm.prank(controller);
-        resolver.setText(aliceNode, "url", "controller");
-        assertEq(resolver.text(aliceNode, "url"), "controller");
-
-        vm.prank(reverseRegistrar);
-        resolver.setName(bobNode, "bob.atv");
-        assertEq(resolver.name(bobNode), "bob.atv");
+    function test_TheReverseRegistrarWritesEveryNode() public {
+        vm.startPrank(reverseRegistrar);
+        _setAll(aliceNode);
+        _setAll(bobNode);
+        vm.stopPrank();
+        _assertAll(aliceNode);
+        _assertAll(bobNode);
     }
 
-    function test_NobodyIsTrustedWhenTheTrustedContractsAreZero() public {
-        resolver = new PublicResolver(registry, address(0), address(0));
-        vm.startPrank(controller);
-        _expectEveryWriteDenied(aliceNode, controller);
+    function test_NobodyIsTrustedWhenTheReverseRegistrarIsZero() public {
+        resolver = new PublicResolver(registry, address(0));
+        vm.startPrank(reverseRegistrar);
+        _expectEveryWriteDenied(aliceNode, reverseRegistrar);
         vm.stopPrank();
         vm.prank(alice);
         resolver.setAddr(aliceNode, target);
@@ -376,20 +373,20 @@ contract PublicResolverTest is Test {
         bytes[] memory calls = new bytes[](2);
         calls[0] = abi.encodeWithSignature("setAddr(bytes32,address)", aliceNode, target);
         calls[1] = abi.encodeCall(resolver.setText, (aliceNode, "url", "x"));
-        vm.prank(controller);
+        vm.prank(reverseRegistrar);
         bytes[] memory results = resolver.multicallWithNodeCheck(aliceNode, calls);
         assertEq(results.length, 2);
         assertEq(resolver.addr(aliceNode), target);
         assertEq(resolver.text(aliceNode, "url"), "x");
     }
 
-    /// What the check is for: the trusted controller passes on a user's calls,
-    /// and they must not reach another node, not even nested in a multicall.
+    /// The caller may change both nodes, so only the check stops the call for the
+    /// other one, also when it is nested in a multicall.
     function test_RevertWhen_NodeCheckFindsAnotherNode() public {
         bytes[] memory calls = new bytes[](2);
         calls[0] = abi.encodeCall(resolver.setText, (aliceNode, "url", "x"));
         calls[1] = abi.encodeCall(resolver.setText, (bobNode, "url", "x"));
-        vm.startPrank(controller);
+        vm.startPrank(reverseRegistrar);
         _expectMismatch(aliceNode, bobNode);
         resolver.multicallWithNodeCheck(aliceNode, calls);
 
@@ -408,7 +405,7 @@ contract PublicResolverTest is Test {
     function test_RevertWhen_NodeCheckIsForTheRootNode() public {
         bytes[] memory calls = new bytes[](1);
         calls[0] = abi.encodeCall(resolver.setText, (aliceNode, "url", "x"));
-        vm.prank(controller);
+        vm.prank(reverseRegistrar);
         _expectMismatch(bytes32(0), aliceNode);
         resolver.multicallWithNodeCheck(bytes32(0), calls);
     }
@@ -416,7 +413,7 @@ contract PublicResolverTest is Test {
     function test_RevertWhen_NodeCheckGetsATruncatedCall() public {
         bytes[] memory calls = new bytes[](1);
         calls[0] = abi.encodePacked(resolver.setText.selector, bytes31(aliceNode));
-        vm.prank(controller);
+        vm.prank(reverseRegistrar);
         vm.expectRevert(bytes(""));
         resolver.multicallWithNodeCheck(aliceNode, calls);
     }

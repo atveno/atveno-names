@@ -44,7 +44,7 @@ abstract contract ControllerFixture is Test {
         prices = new PriceOracle([uint256(1000 ether), 500 ether, 100 ether, 10 ether, 1 ether], owner);
         reserved = new ReservedNames(3, owner);
         controller = new RegistrarController(registrar, prices, reserved, MIN_AGE, MAX_AGE);
-        resolver = new PublicResolver(registry, address(controller), address(0));
+        resolver = new PublicResolver(registry, address(0));
         vm.startPrank(owner);
         registrar.addController(address(controller));
         // Registers names without the public controller.

@@ -74,7 +74,7 @@ contract RegistrarDeploymentTest is Test {
 
     function test_RegisteredNameResolves() public {
         _assignTopLevelName(address(registrar));
-        PublicResolver resolver = new PublicResolver(registry, address(0), address(0));
+        PublicResolver resolver = new PublicResolver(registry, address(0));
         _registerAlice();
 
         vm.startPrank(alice);
@@ -90,7 +90,7 @@ contract RegistrarDeploymentTest is Test {
         PriceOracle prices = new PriceOracle([uint256(1000 ether), 500 ether, 100 ether, 10 ether, 1 ether], owner);
         RegistrarController publicController =
             new RegistrarController(registrar, prices, new ReservedNames(3, owner), 120, 1 days);
-        PublicResolver resolver = new PublicResolver(registry, address(publicController), address(0));
+        PublicResolver resolver = new PublicResolver(registry, address(0));
         vm.startPrank(owner);
         registrar.removeController(controller);
         registrar.addController(address(publicController));

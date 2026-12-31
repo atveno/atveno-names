@@ -67,16 +67,13 @@ contract RegistrationTest is ControllerFixture {
         assertEq(resolver.text(ALICE_ATV_NODE, "url"), "https://example.org");
     }
 
-    function test_TheResolverNeedNotTrustTheController() public {
-        resolver = new PublicResolver(registry, address(0), address(0));
+    /// It may set records only as the owner of the node, during a registration.
+    function test_TheControllerCannotChangeRecordsLater() public {
         _register(_withRecords(alice), alice);
-        assertEq(resolver.addr(ALICE_ATV_NODE), alice);
-        assertEq(registry.owner(ALICE_ATV_NODE), alice);
-
-        // The controller had its rights for the registration only.
         vm.prank(address(controller));
         vm.expectRevert(abi.encodeWithSelector(ResolverBase.Unauthorised.selector, ALICE_ATV_NODE, address(controller)));
         resolver.clearRecords(ALICE_ATV_NODE);
+        assertEq(resolver.addr(ALICE_ATV_NODE), alice);
     }
 
     function test_AResolverWithoutRecordsCanBeAnyAddress() public {
@@ -329,9 +326,9 @@ contract RegistrationTest is ControllerFixture {
 
     // Records
 
-    /// The resolver trusts the controller with every node, so a buyer must not
-    /// reach other names through it.
+    /// Not even with a resolver that trusts the controller with every node.
     function test_RevertWhen_ARecordIsForAnotherName() public {
+        resolver = new PublicResolver(registry, address(controller));
         IRegistrarController.Registration memory registration = _withRecords(alice);
         registration.data[1] = abi.encodeWithSignature("setAddr(bytes32,address)", BOB_ATV_NODE, alice);
         _commit(registration);
