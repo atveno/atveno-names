@@ -20,6 +20,23 @@ contract RegistrarControllerTest is ControllerFixture {
         assertEq(controller.MIN_REGISTRATION_DURATION(), 28 days);
     }
 
+    /// Literals from `cast sig`. The functions that take a registration differ
+    /// from ENS, whose struct has other fields.
+    function test_SelectorsAndInterfaces() public view {
+        assertEq(IRegistrarController.rentPrice.selector, bytes4(0x83e7f6ff));
+        assertEq(IRegistrarController.available.selector, bytes4(0xaeb8ce9b));
+        assertEq(IRegistrarController.commit.selector, bytes4(0xf14fcbc8));
+        assertEq(IRegistrarController.renew.selector, bytes4(0xacf1a841));
+        assertEq(controller.valid.selector, bytes4(0x9791c097));
+        assertEq(IRegistrarController.makeCommitment.selector, bytes4(0x053eaa6e));
+        assertEq(IRegistrarController.register.selector, bytes4(0x9858da1e));
+
+        // The exclusive or of the six selectors of IRegistrarController.
+        assertTrue(controller.supportsInterface(0xed872b9d));
+        assertTrue(controller.supportsInterface(0x01ffc9a7)); // ERC-165
+        assertFalse(controller.supportsInterface(0xffffffff));
+    }
+
     function test_RevertWhen_MaxCommitmentAgeIsNotAboveTheMinimum() public {
         vm.expectRevert(RegistrarController.MaxCommitmentAgeTooLow.selector);
         new RegistrarController(registrar, prices, reserved, 60, 59);

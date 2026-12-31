@@ -9,6 +9,7 @@
 // - a commitment can be made again from the second it expires;
 // - the first records are set while this contract still owns the node, so the
 //   resolver does not have to trust it;
+// - a renewal that would leave the name expired is refused;
 // - a name registered again always starts with a new resolver, TTL and records;
 // - refunds forward all gas, so that contract wallets can receive them.
 pragma solidity 0.8.24;
@@ -24,6 +25,7 @@ import {IPriceOracle} from "./IPriceOracle.sol";
 import {IRegistrarController} from "./IRegistrarController.sol";
 import {ReservedNames} from "./ReservedNames.sol";
 import {Address} from "@openzeppelin/contracts/utils/Address.sol";
+import {ERC165} from "@openzeppelin/contracts/utils/introspection/ERC165.sol";
 import {ERC165Checker} from "@openzeppelin/contracts/utils/introspection/ERC165Checker.sol";
 
 /// @title RegistrarController
@@ -33,7 +35,7 @@ import {ERC165Checker} from "@openzeppelin/contracts/utils/introspection/ERC165C
 /// `minCommitmentAge` seconds later. Someone who copies a reveal from the
 /// mempool needs a commitment of their own, which is not old enough before the
 /// original has been mined.
-contract RegistrarController is IRegistrarController {
+contract RegistrarController is IRegistrarController, ERC165 {
     /// @notice The shortest registration, in seconds.
     uint256 public constant MIN_REGISTRATION_DURATION = 28 days;
 
@@ -94,6 +96,9 @@ contract RegistrarController is IRegistrarController {
     /// @notice Thrown when `label` is not for sale: see {ReservedNames}.
     error NameReserved(string label);
 
+    /// @notice Thrown when a renewal would end at `expires`, which has passed.
+    error RenewalTooShort(string label, uint256 expires);
+
     /// @notice Thrown when less was sent than the name costs.
     error InsufficientValue(uint256 cost, uint256 sent);
 
@@ -141,9 +146,7 @@ contract RegistrarController is IRegistrarController {
         if (!registrar.available(id)) revert NameNotAvailable(label);
         _useCommitment(commitment);
 
-        IPriceOracle.Price memory price = rentPrice(label, registration.duration);
-        uint256 cost = price.base + price.premium;
-        if (msg.value < cost) revert InsufficientValue(cost, msg.value);
+        (IPriceOracle.Price memory price, uint256 cost) = _charge(label, registration.duration);
 
         // This contract holds the name until it is set up.
         bool isRegisteredAgain = registrar.nameExpires(id) != 0;
@@ -156,6 +159,23 @@ contract RegistrarController is IRegistrarController {
         // caller itself when it gets a refund. It can call this contract again,
         // but the commitment is used up and the name is taken.
         _setUp(registration, id, isRegisteredAgain);
+        _refund(cost);
+    }
+
+    /// @inheritdoc IRegistrarController
+    /// @dev Reserved names can be renewed: reserving one must not take it from its
+    /// holder.
+    function renew(string calldata label, uint256 duration) external payable {
+        uint256 id = _tokenId(label);
+        (, uint256 cost) = _charge(label, duration);
+        uint256 expires = registrar.renew(id, duration);
+        // In the grace period, a short renewal can end before now. The caller
+        // would pay and the name would still be expired.
+        // forge-lint: disable-next-line(block-timestamp)
+        if (expires <= block.timestamp) revert RenewalTooShort(label, expires);
+        // Every contract called up to here was chosen at deployment.
+        // forge-lint: disable-next-line(reentrancy-events)
+        emit NameRenewed(label, bytes32(id), cost, expires);
         _refund(cost);
     }
 
@@ -191,6 +211,11 @@ contract RegistrarController is IRegistrarController {
             revert ResolverRequiredWhenDataSupplied();
         }
         return keccak256(abi.encode(registration));
+    }
+
+    /// @notice ERC-165: {IRegistrarController}.
+    function supportsInterface(bytes4 interfaceId) public view override returns (bool) {
+        return interfaceId == type(IRegistrarController).interfaceId || super.supportsInterface(interfaceId);
     }
 
     // Internals
@@ -237,6 +262,17 @@ contract RegistrarController is IRegistrarController {
         // Not `safeTransferFrom`, as in ENS: a contract need not know ERC-721 to
         // own a name.
         registrar.transferFrom(address(this), registration.owner, id);
+    }
+
+    /// @dev The price now, and its sum; reverts if the caller sent less.
+    function _charge(string calldata label, uint256 duration)
+        private
+        view
+        returns (IPriceOracle.Price memory price, uint256 cost)
+    {
+        price = rentPrice(label, duration);
+        cost = price.base + price.premium;
+        if (msg.value < cost) revert InsufficientValue(cost, msg.value);
     }
 
     /// @dev Returns to the caller what it sent above `cost`.

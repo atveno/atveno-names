@@ -23,6 +23,9 @@ interface IRegistrarController {
         uint256 expires
     );
 
+    /// @notice `label` was renewed until `expires`, for `cost` wei.
+    event NameRenewed(string label, bytes32 indexed labelhash, uint256 cost, uint256 expires);
+
     /// @notice Everything there is to know about a registration. The commitment
     /// covers all of it.
     /// @param label The label, without the top-level name: `alice` for
@@ -66,4 +69,10 @@ interface IRegistrarController {
     /// the caller will pay: the call reverts if the name costs more, and returns
     /// what is left if it costs less.
     function register(Registration calldata registration) external payable;
+
+    /// @notice Extends a name by `duration` seconds, counted from its current
+    /// expiry. Anyone can pay for any name that is registered or in its grace
+    /// period; the holder stays the same. The price and the value sent work as in
+    /// {register}.
+    function renew(string calldata label, uint256 duration) external payable;
 }
