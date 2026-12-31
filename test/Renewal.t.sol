@@ -67,6 +67,16 @@ contract RenewalTest is ControllerFixture {
         assertEq(address(controller).balance, 2 ether);
     }
 
+    /// The renewal costs what `rentPrice` says, all of it.
+    function test_APremiumIsPartOfThePrice() public {
+        _mockPrice(1 ether, 0.25 ether);
+        vm.expectEmit(address(controller));
+        emit IRegistrarController.NameRenewed("alice", bytes32(ALICE_ID), 1.25 ether, expiry + YEAR);
+        vm.prank(bob);
+        controller.renew{value: 2 ether}("alice", YEAR);
+        assertEq(bob.balance, 998.75 ether);
+    }
+
     // The grace period
 
     function test_RenewsUntilTheGracePeriodEnds() public {

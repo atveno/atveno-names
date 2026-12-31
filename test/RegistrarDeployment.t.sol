@@ -2,6 +2,10 @@
 pragma solidity 0.8.24;
 
 import {BaseRegistrar} from "../src/registrar/BaseRegistrar.sol";
+import {IRegistrarController} from "../src/registrar/IRegistrarController.sol";
+import {PriceOracle} from "../src/registrar/PriceOracle.sol";
+import {RegistrarController} from "../src/registrar/RegistrarController.sol";
+import {ReservedNames} from "../src/registrar/ReservedNames.sol";
 import {NameRegistry} from "../src/registry/NameRegistry.sol";
 import {PublicResolver} from "../src/resolvers/PublicResolver.sol";
 import {Root} from "../src/root/Root.sol";
@@ -78,6 +82,40 @@ contract RegistrarDeploymentTest is Test {
         resolver.setAddr(ALICE_ATV_NODE, alice);
         vm.stopPrank();
 
+        assertEq(PublicResolver(registry.resolver(ALICE_ATV_NODE)).addr(ALICE_ATV_NODE), alice);
+    }
+
+    /// With the public controller in place of the one in `setUp`.
+    function test_ThePublicRegistersANameThatResolves() public {
+        PriceOracle prices = new PriceOracle([uint256(1000 ether), 500 ether, 100 ether, 10 ether, 1 ether], owner);
+        RegistrarController publicController =
+            new RegistrarController(registrar, prices, new ReservedNames(3, owner), 120, 1 days);
+        PublicResolver resolver = new PublicResolver(registry, address(publicController), address(0));
+        vm.startPrank(owner);
+        registrar.removeController(controller);
+        registrar.addController(address(publicController));
+        vm.stopPrank();
+        _assignTopLevelName(address(registrar));
+
+        IRegistrarController.Registration memory registration = IRegistrarController.Registration({
+            label: "alice",
+            owner: alice,
+            duration: YEAR,
+            secret: keccak256("secret"),
+            resolver: address(resolver),
+            data: new bytes[](1)
+        });
+        registration.data[0] = abi.encodeWithSignature("setAddr(bytes32,address)", ALICE_ATV_NODE, alice);
+        vm.startPrank(alice);
+        publicController.commit(publicController.makeCommitment(registration));
+        skip(120);
+        vm.deal(alice, 2 ether);
+        publicController.register{value: 1 ether}(registration);
+        publicController.renew{value: 1 ether}("alice", YEAR);
+        vm.stopPrank();
+
+        assertEq(registrar.ownerOf(ALICE_ID), alice);
+        assertEq(registrar.nameExpires(ALICE_ID), 1_700_000_120 + 2 * YEAR);
         assertEq(PublicResolver(registry.resolver(ALICE_ATV_NODE)).addr(ALICE_ATV_NODE), alice);
     }
 

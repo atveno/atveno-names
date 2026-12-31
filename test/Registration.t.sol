@@ -87,11 +87,23 @@ contract RegistrationTest is ControllerFixture {
     }
 
     function test_AnotherAccountCanPay() public {
-        _register(_registration(alice), bob);
+        _commit(_registration(alice));
+        vm.expectEmit(address(controller));
+        emit IRegistrarController.NameRegistered("alice", bytes32(ALICE_ID), alice, 1 ether, 0, START + MIN_AGE + YEAR);
+        vm.prank(bob);
+        controller.register{value: 1 ether}(_registration(alice));
         assertEq(registrar.ownerOf(ALICE_ID), alice);
         assertEq(registry.owner(ALICE_ATV_NODE), alice);
         assertEq(bob.balance, 999 ether);
         assertEq(alice.balance, 1000 ether);
+    }
+
+    /// Such as a contract wallet from before ERC-721.
+    function test_AContractThatDoesNotKnowERC721CanOwnAName() public {
+        Wallet wallet = new Wallet(controller);
+        _register(_registration(address(wallet)), alice);
+        assertEq(registrar.ownerOf(ALICE_ID), address(wallet));
+        assertEq(registry.owner(ALICE_ATV_NODE), address(wallet));
     }
 
     /// The topic that indexers of ENS know; a literal from `cast keccak`.
@@ -258,6 +270,24 @@ contract RegistrationTest is ControllerFixture {
         vm.prank(alice);
         controller.register{value: 2 ether}(_registration(alice));
         assertEq(alice.balance, 999.5 ether);
+    }
+
+    /// {PriceOracle} has no premium, but another oracle may.
+    function test_APremiumIsPartOfThePrice() public {
+        _mockPrice(1 ether, 0.25 ether);
+        _commit(_registration(alice));
+        vm.startPrank(alice);
+        vm.expectRevert(
+            abi.encodeWithSelector(RegistrarController.InsufficientValue.selector, 1.25 ether, 1.25 ether - 1)
+        );
+        controller.register{value: 1.25 ether - 1}(_registration(alice));
+
+        vm.expectEmit(address(controller));
+        emit IRegistrarController.NameRegistered(
+            "alice", bytes32(ALICE_ID), alice, 1 ether, 0.25 ether, START + MIN_AGE + YEAR
+        );
+        controller.register{value: 2 ether}(_registration(alice));
+        assertEq(alice.balance, 998.75 ether);
     }
 
     function test_AFreeNameReturnsEverything() public {

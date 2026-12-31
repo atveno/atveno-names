@@ -2,6 +2,7 @@
 pragma solidity 0.8.24;
 
 import {BaseRegistrar} from "../src/registrar/BaseRegistrar.sol";
+import {IPriceOracle} from "../src/registrar/IPriceOracle.sol";
 import {IRegistrarController} from "../src/registrar/IRegistrarController.sol";
 import {PriceOracle} from "../src/registrar/PriceOracle.sol";
 import {RegistrarController} from "../src/registrar/RegistrarController.sol";
@@ -73,6 +74,15 @@ abstract contract ControllerFixture is Test {
         labels[0] = label;
         vm.prank(owner);
         reserved.setReserved(labels, isReserved);
+    }
+
+    /// Makes the oracle answer every question about a price with this one.
+    function _mockPrice(uint256 base, uint256 premium) internal {
+        vm.mockCall(
+            address(prices),
+            abi.encodeWithSelector(IPriceOracle.price.selector),
+            abi.encode(IPriceOracle.Price({base: base, premium: premium}))
+        );
     }
 
     /// Commits and waits until the commitment can be revealed.
